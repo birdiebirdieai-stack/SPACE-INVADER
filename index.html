@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Space Invaders Revisité</title>
+    <style>
+        /* --- Styles Globaux --- */
+        :root {
+            --main-bg-color: #000;
+            --text-color: #FFF;
+            --pixel-font: 'Courier New', Courier, monospace;
+            --border-color: #FFF;
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none; /* Empêche la sélection de texte sur mobile lors des appuis longs */
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            background-color: var(--main-bg-color);
+            color: var(--text-color);
+            font-family: var(--pixel-font);
+            overflow: hidden; /* Empêche le défilement de la page, surtout sur mobile */
+        }
+
+        /* --- Arrière-plan étoilé animé --- */
+        /* Utilisation d'un pseudo-élément pour créer un fond animé sans impacter les performances du canvas */
+        body::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            /* Création de deux couches d'étoiles avec des dégradés radiaux pour un effet de parallaxe */
+            background-image:
+                radial-gradient(white, rgba(255,255,255,0) 1px, transparent 2px),
+                radial-gradient(white, rgba(255,255,255,0) 1px, transparent 2px);
+            background-size: 400px 400px, 200px 200px; /* Tailles différentes pour les couches d'étoiles */
+            background-position: 0 0, 100px 100px;
+            animation: moveStars 30s linear infinite;
+            z-index: -1; /* Placé derrière tout le reste */
+        }
+
+        @keyframes moveStars {
+            from { background-position: 0 0, 100px 100px; }
+            to { background-position: 400px 400px, 300px 300px; } /* Mouvement à des vitesses différentes */
+        }
+
+        /* --- Conteneur et Canvas du jeu --- */
+        #game-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+            height: 100%;
+            position: relative; /* Contexte de positionnement pour les éléments absolus (UI, écrans) */
+        }
+
+        #gameCanvas {
+            background-color: rgba(10, 10, 20, 0.5); /* Fond semi-transparent pour voir les étoiles */
+            border: 2px solid var(--border-color);
+            /* Assure un rendu net des pixels sans flou, essentiel pour le style pixel-art */
+            image-rendering: -moz-crisp-edges;
+            image-rendering: -webkit-crisp-edges;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+            max-width: 100%;
+            max-height: 100%;
+        }
+
+        /* --- Interface Utilisateur (UI) --- */
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            display: flex;
+            justify-content: space-between;
+            font-size: clamp(1rem, 4vw, 1.5rem); /* Taille de police responsive */
+            text-shadow: 2px 2px 2px #000;
+            pointer-events: none; /* Permet de cliquer "à travers" l'UI, sur le canvas si nécessaire */
+        }
+
+        /* --- Écrans de jeu (Démarrage / Game Over) --- */
+        #start-screen, #game-over-screen {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.7);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            z-index: 10; /* Au-dessus du canvas */
+        }
+
+        h1 {
+            font-size: clamp(2rem, 8vw, 4rem);
+            margin-bottom: 20px;
+        }
+
+        p {
+             font-size: clamp(1rem, 4vw, 1.5rem);
+        }
+
+        button {
+            background: #111;
+            border: 2px solid var(--border-color);
+            color: var(--text-color);
+            padding: 15px 30px;
+            font-family: var(--pixel-font);
+            font-size: clamp(1rem, 4vw, 1.5rem);
+            cursor: pointer;
+            transition: background-color 0.2s, color 0.2s;
+        }
+
+        button:hover {
+            background-color: var(--text-color);
+            color: var(--main-bg-color);
+        }
+
+        /* --- Contrôles Mobiles --- */
+        #mobile-controls {
+            display: none; /* Cachés par défaut sur les grands écrans */
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            background: rgba(0, 0, 0, 0.3);
+            padding: 10px 5px;
+        }
+
+        #mobile-controls button {
+            width: 30%;
+            padding: 20px 10px;
+            font-size: 2rem;
+            -webkit-tap-highlight-color: transparent; /* Empêche le flash bleu sur appui sur iOS/Android */
+        }
+
+        #mobile-controls #fire-btn {
+            width: 34%;
+            color: #ff4136; /* Couleur distinctive pour le bouton de tir */
+        }
+
+        /* --- Media Query pour la Responsivité --- */
+        /* Applique les styles pour les écrans de type mobile/tablette */
+        @media (max-width: 768px) {
+            #mobile-controls {
+                display: flex;
+                justify-content: space-between;
+            }
+            #ui {
+                justify-content: center; /* Centre les infos sur mobile */
+            }
+            #ui > div {
+                margin: 0 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Conteneur principal du jeu -->
+    <div id="game-container">
+        <!-- Le canvas où le jeu est dessiné -->
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- Interface utilisateur affichée pendant le jeu -->
+        <div id="ui">
+            <div id="score">Score: 0</div>
+            <div id="level">Niveau: 1</div>
+            <div id="lives">Vies: 3</div>
+        </div>
+
+        <!-- Écran de démarrage, visible au chargement -->
+        <div id="start-screen">
+            <h1>Space Invaders Revisité</h1>
+            <button id="start-button">Commencer</button>
+        </div>
+
+        <!-- Écran de Game Over, caché par défaut -->
+        <div id="game-over-screen" style="display: none;">
+            <h1>Game Over</h1>
+            <p>Score final: <span id="final-score">0</span></p>
+            <button id="restart-button">Rejouer</button>
+        </div>
+    </div>
+
+    <!-- Contrôles pour les appareils tactiles, cachés par défaut -->
+    <div id="mobile-controls">
+        <button id="left-btn">◀</button>
+        <button id="fire-btn">🔥</button>
+        <button id="right-btn">▶</button>
+    </div>
+
+    <script>
+        // Attend que le contenu HTML soit entièrement chargé avant d'exécuter le script
+        document.addEventListener('DOMContentLoaded', () => {
+
+            // --- Récupération des Éléments du DOM ---
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+            const scoreEl = document.getElementById('score');
+            const levelEl = document.getElementById('level');
+            const livesEl = document.getElementById('lives');
+            const startScreen = document.getElementById('start-screen');
+            const gameOverScreen = document.getElementById('game-over-screen');
+            const startButton = document.getElementById('start-button');
+            const restartButton = document.getElementById('restart-button');
+            const finalScoreEl = document.getElementById('final-score');
+            const leftBtn = document.getElementById('left-btn');
+            const rightBtn = document.getElementById('right-btn');
+            const fireBtn = document.getElementById('fire-btn');
+
+            // --- Configuration et État du Jeu ---
+            let canvasWidth, canvasHeight; // Dimensions du canvas, définies dynamiquement
+            const playerWidth = 50, playerHeight = 25, playerSpeed = 7;
+            const projectileSpeed = 10, projectileWidth = 5, projectileHeight = 15;
+
+            let player, invaderGrid;
+            let projectiles = [], particles = [];
+            let score = 0, lives = 3, level = 1;
+            let gameIsRunning = false;
+            let audioCtx; // Contexte pour l'API Web Audio
+
+            // Objet pour suivre l'état des touches du clavier
+            const keys = { left: false, right: false, space: false };
+
+            // --- Gestionnaire de Sons ---
+            function playSound(type) {
+                if (!audioCtx) return; // Ne fait rien si l'audio n'est pas initialisé
+                const oscillator = audioCtx.createOscillator();
+                const gainNode = audioCtx.createGain();
+                gainNode.connect(audioCtx.destination);
+                oscillator.connect(gainNode);
+                const now = audioCtx.currentTime;
+                let duration = 0.2;
+
+                switch (type) {
+                    case 'shoot':
+                        duration = 0.1;
+                        oscillator.type = 'triangle';
+                        oscillator.frequency.setValueAtTime(880, now);
+                        oscillator.frequency.exponentialRampToValueAtTime(440, now + duration);
+                        gainNode.gain.setValueAtTime(0.2, now);
+                        gainNode.gain.exponentialRampToValueAtTime(0.001, now + duration);
+                        break;
+                    case 'explosion':
+                        duration = 0.2;
+                        oscillator.type = 'sawtooth';
+                        oscillator.frequency.setValueAtTime(160, now);
+                        oscillator.frequency.exponentialRampToValueAtTime(40, now + duration);
+                        gainNode.gain.setValueAtTime(0.3, now);
+                        gainNode.gain.exponentialRampToValueAtTime(0.001, now + duration);
+                        break;
+                    case 'playerHit':
+                        duration = 0.3;
+                        oscillator.type = 'square';
+                        oscillator.frequency.setValueAtTime(220, now);
+                        oscillator.frequency.exponentialRampToValueAtTime(110, now + duration);
+                        gainNode.gain.setValueAtTime(0.4, now);
+                        gainNode.gain.exponentialRampToValueAtTime(0.001, now + duration);
+                        break;
+                }
+                oscillator.start(now);
+                oscillator.stop(now + duration);
+            }
+
+            // --- Classes des Entités du Jeu ---
+
+            class Player {
+                constructor() {
+                    this.width = playerWidth;
+                    this.height = playerHeight;
+                    this.x = (canvasWidth - this.width) / 2;
+                    this.y = canvasHeight - this.height - 20;
+                    this.speed = playerSpeed;
+                    this.color = '#00ff00';
+                    this.shootCooldown = 0; // Délai pour limiter la cadence de tir
+                }
+                draw() {
+                    ctx.fillStyle = this.color;
+                    ctx.fillRect(this.x, this.y, this.width, this.height);
+                }
+                update() {
+                    if (keys.left && this.x > 0) this.x -= this.speed;
+                    if (keys.right && this.x < canvasWidth - this.width) this.x += this.speed;
+                    if (keys.space && this.shootCooldown <= 0) this.shoot();
+                    if (this.shootCooldown > 0) this.shootCooldown--;
+                }
+                shoot() {
+                    projectiles.push(new Projectile(this.x + this.width / 2 - projectileWidth / 2, this.y, 'player'));
+                    this.shootCooldown = 15; // 60fps / 15 = 4 tirs/seconde
+                    playSound('shoot');
+                }
+            }
+
+            class Projectile {
+                constructor(x, y, type) {
+                    this.x = x; this.y = y; this.type = type;
+                    this.width = projectileWidth; this.height = projectileHeight;
+                    this.speed = projectileSpeed;
+                    this.color = type === 'player' ? '#00ffff' : '#ff0000';
+                }
+                draw() {
+                    ctx.fillStyle = this.color;
+                    ctx.fillRect(this.x, this.y, this.width, this.height);
+                }
+                update() {
+                    this.y += this.type === 'player' ? -this.speed : this.speed;
+                }
+            }
+
+            class Invader {
+                constructor(x, y) {
+                    this.width = 35; this.height = 25;
+                    this.x = x; this.y = y;
+                    this.color = '#ff00ff';
+                }
+                draw() {
+                    ctx.fillStyle = this.color;
+                    ctx.fillRect(this.x, this.y, this.width, this.height);
+                }
+                update(dx, dy) {
+                    this.x += dx; this.y += dy;
+                }
+            }
+
+            class InvaderGrid {
+                constructor() {
+                    this.invaderWidth = 35; this.gap = 20;
+                    this.speed = 1 + (level * 0.2); // La vitesse augmente avec les niveaux
+                    this.direction = 1; // 1 pour droite, -1 pour gauche
+                    this.invaders = [];
+                    this.createGrid();
+                }
+                createGrid() {
+                    const rows = 2 + Math.floor(level / 2); // Le nombre de rangées augmente
+                    const cols = 8;
+                    const invaderHeight = 25; // Hauteur d'un envahisseur
+                    for (let r = 0; r < rows; r++) {
+                        for (let c = 0; c < cols; c++) {
+                            const x = c * (this.invaderWidth + this.gap) + this.gap;
+                            // Correction: Utiliser invaderHeight pour le calcul de la position y
+                            const y = r * (invaderHeight + this.gap) + 50;
+                            this.invaders.push(new Invader(x, y));
+                        }
+                    }
+                }
+                update() {
+                    let moveDown = false;
+                    for (const invader of this.invaders) {
+                        if ((this.direction === 1 && invader.x + invader.width >= canvasWidth) ||
+                            (this.direction === -1 && invader.x <= 0)) {
+                            this.direction *= -1;
+                            moveDown = true;
+                            break;
+                        }
+                    }
+                    const dx = moveDown ? 0 : this.direction * this.speed;
+                    // Correction: Le mouvement vertical n'a lieu que si moveDown est vrai.
+                    const dy = moveDown ? 25 : 0;
+                    this.invaders.forEach(invader => invader.update(dx, dy));
+
+                    const fireChance = 0.002 + (level * 0.0005);
+                    if (Math.random() < fireChance && this.invaders.length > 0) {
+                        const invader = this.invaders[Math.floor(Math.random() * this.invaders.length)];
+                        projectiles.push(new Projectile(invader.x + invader.width / 2, invader.y + invader.height, 'invader'));
+                    }
+                }
+                draw() { this.invaders.forEach(invader => invader.draw()); }
+            }
+
+            class Particle {
+                constructor(x, y, color) {
+                    this.x = x; this.y = y; this.color = color;
+                    this.radius = Math.random() * 3 + 1;
+                    this.velocity = { x: (Math.random() - 0.5) * 5, y: (Math.random() - 0.5) * 5 };
+                    this.alpha = 1; // Opacité
+                    this.friction = 0.98; // Ralentissement
+                }
+                draw() {
+                    ctx.save();
+                    ctx.globalAlpha = this.alpha;
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = this.color;
+                    ctx.fill();
+                    ctx.restore();
+                }
+                update() {
+                    this.velocity.x *= this.friction;
+                    this.velocity.y *= this.friction;
+                    this.x += this.velocity.x;
+                    this.y += this.velocity.y;
+                    this.alpha -= 0.02; // Disparition progressive
+                }
+            }
+
+            // --- Fonctions Principales du Jeu ---
+
+            function setupCanvas() {
+                const aspectRatio = 4 / 3;
+                const container = document.getElementById('game-container');
+                const { width, height } = container.getBoundingClientRect();
+                // Ajuste la taille du canvas en conservant le ratio 4:3
+                if (width / height > aspectRatio) {
+                    canvasHeight = height * 0.9;
+                    canvasWidth = canvasHeight * aspectRatio;
+                } else {
+                    canvasWidth = width * 0.9;
+                    canvasHeight = canvasWidth / aspectRatio;
+                }
+                canvas.width = canvasWidth; canvas.height = canvasHeight;
+            }
+
+            function updateUI() {
+                scoreEl.textContent = `Score: ${score}`;
+                levelEl.textContent = `Niveau: ${level}`;
+                livesEl.textContent = `Vies: ${lives}`;
+            }
+
+            function createExplosion(x, y, color) {
+                for (let i = 0; i < 20; i++) particles.push(new Particle(x, y, color));
+            }
+
+            function handleCollisions() {
+                // Tirs du joueur vs Envahisseurs
+                projectiles.forEach((proj, projIndex) => {
+                    if (proj.type !== 'player') return;
+                    invaderGrid.invaders.forEach((invader, invaderIndex) => {
+                        if (proj.y < invader.y + invader.height && proj.y + proj.height > invader.y &&
+                            proj.x < invader.x + invader.width && proj.x + proj.width > invader.x) {
+                            createExplosion(invader.x + invader.width / 2, invader.y + invader.height / 2, invader.color);
+                            invaderGrid.invaders.splice(invaderIndex, 1);
+                            projectiles.splice(projIndex, 1);
+                            score += 100;
+                            updateUI();
+                            playSound('explosion');
+                        }
+                    });
+                });
+
+                // Tirs des envahisseurs vs Joueur
+                projectiles.forEach((proj, projIndex) => {
+                    if (proj.type !== 'invader') return;
+                    if (proj.y < player.y + player.height && proj.y + proj.height > player.y &&
+                        proj.x < player.x + player.width && proj.x + proj.width > player.x) {
+                        projectiles.splice(projIndex, 1);
+                        playerHit();
+                    }
+                });
+
+                // Envahisseurs vs Joueur (collision directe ou si les envahisseurs atteignent le bas)
+                invaderGrid.invaders.forEach(invader => {
+                    if (invader.y + invader.height >= player.y) gameOver();
+                });
+            }
+
+            function playerHit() {
+                lives--;
+                updateUI();
+                createExplosion(player.x + player.width / 2, player.y + player.height / 2, player.color);
+                playSound('playerHit');
+                if (lives <= 0) {
+                    gameOver();
+                } else {
+                    // Réinitialise la position du joueur après avoir été touché
+                    player.x = (canvasWidth - player.width) / 2;
+                }
+            }
+
+            function nextLevel() {
+                level++;
+                updateUI();
+                projectiles = [];
+                invaderGrid = new InvaderGrid();
+            }
+
+            function gameOver() {
+                gameIsRunning = false;
+                finalScoreEl.textContent = score;
+                gameOverScreen.style.display = 'flex';
+            }
+
+            function gameLoop() {
+                if (!gameIsRunning) return;
+                ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+
+                player.update();
+                player.draw();
+                invaderGrid.update();
+                invaderGrid.draw();
+
+                projectiles.forEach((p, i) => {
+                    p.update(); p.draw();
+                    if (p.y < 0 || p.y > canvasHeight) projectiles.splice(i, 1);
+                });
+                particles.forEach((p, i) => {
+                    p.update(); p.draw();
+                    if (p.alpha <= 0) particles.splice(i, 1);
+                });
+
+                handleCollisions();
+                if (invaderGrid.invaders.length === 0) nextLevel();
+                requestAnimationFrame(gameLoop);
+            }
+
+            function startGame() {
+                if (!audioCtx) {
+                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+                setupCanvas();
+                score = 0; lives = 3; level = 1;
+                projectiles = []; particles = [];
+                updateUI();
+                player = new Player();
+                invaderGrid = new InvaderGrid();
+                startScreen.style.display = 'none';
+                gameOverScreen.style.display = 'none';
+                gameIsRunning = true;
+                gameLoop();
+            }
+
+            // --- Gestionnaires d'Événements ---
+            window.addEventListener('resize', setupCanvas);
+
+            window.addEventListener('keydown', e => {
+                if (e.code === 'ArrowLeft') keys.left = true;
+                if (e.code === 'ArrowRight') keys.right = true;
+                if (e.code === 'Space') keys.space = true;
+            });
+            window.addEventListener('keyup', e => {
+                if (e.code === 'ArrowLeft') keys.left = false;
+                if (e.code === 'ArrowRight') keys.right = false;
+                if (e.code === 'Space') keys.space = false;
+            });
+
+            startButton.addEventListener('click', startGame);
+            restartButton.addEventListener('click', startGame);
+
+            // Événements tactiles pour les contrôles mobiles
+            leftBtn.addEventListener('touchstart', e => { e.preventDefault(); keys.left = true; });
+            leftBtn.addEventListener('touchend', e => { e.preventDefault(); keys.left = false; });
+            rightBtn.addEventListener('touchstart', e => { e.preventDefault(); keys.right = true; });
+            rightBtn.addEventListener('touchend', e => { e.preventDefault(); keys.right = false; });
+            fireBtn.addEventListener('touchstart', e => { e.preventDefault(); keys.space = true; });
+            fireBtn.addEventListener('touchend', e => { e.preventDefault(); keys.space = false; });
+
+            // Initialisation au chargement
+            setupCanvas();
+        });
+    </script>
+
+</body>
+</html>
